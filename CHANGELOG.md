@@ -1,3 +1,11 @@
+## v1.7.3 (2026-12-01)
+
+### Fix
+
+- spell out the messaging attribute names instead of importing semconv _incubating (SEB-372) ([#125](https://github.com/fyndiq/confluent_kafka_helpers/pull/125))
+- upgrade semantic conventions alongside the OpenTelemetry API ([#125](https://github.com/fyndiq/confluent_kafka_helpers/pull/125))
+- allow patched OpenTelemetry API versions ([#125](https://github.com/fyndiq/confluent_kafka_helpers/pull/125))
+
 ## v1.7.2 (2026-11-24)
 
 ### Fix
