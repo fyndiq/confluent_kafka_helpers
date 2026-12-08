@@ -1,3 +1,9 @@
+## v1.7.4 (2026-12-08)
+
+### Fix
+
+- retry schema registry register on transient connection errors ([#137](https://github.com/fyndiq/confluent_kafka_helpers/pull/137))
+
 ## v1.7.3 (2026-12-01)
 
 ### Fix
