@@ -24,6 +24,4 @@ How the department works (ways of working, architecture decisions, incident proc
 
 ## Testing and releases
 
-Follow [Releases](docs/releases.md) for required service verification, pre-releases,
-and stable publication. Complete its verification requirements before merging
-library changes or publishing a stable release.
+Follow [Releases](docs/releases.md) for required service verification, pre-releases, and stable publication. Complete its verification requirements before merging library changes or publishing a stable release.
