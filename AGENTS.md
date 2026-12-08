@@ -21,3 +21,9 @@ Harness plugin skills, load the one that matches the task:
 
 How the department works (ways of working, architecture decisions, incident process, recipes): https://github.com/fyndiq/docs
 <!-- baseline v2 end -->
+
+## Testing and releases
+
+Follow [Releases](docs/releases.md) for required service verification, pre-releases,
+and stable publication. Complete its verification requirements before merging
+library changes or publishing a stable release.

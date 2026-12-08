@@ -9,6 +9,24 @@ Library built on top of [Confluent Kafka
 Python](https://github.com/confluentinc/confluent-kafka-python) adding
 abstractions for consuming and producing messages in a more Pythonic way.
 
+## Installation
+
+Create or activate a virtual environment before installing. From public PyPI:
+
+```sh
+uv venv
+uv pip install --index https://pypi.org/simple confluent-kafka-helpers
+```
+
+For qlty, configure Google Application Default Credentials with access to its Artifact Registry repository, then install the Google keyring helper and package:
+
+```sh
+uv tool install --with keyrings.google-artifactregistry-auth==1.1.2 keyring==25.7.0
+uv pip install --index https://oauth2accesstoken@europe-north1-python.pkg.dev/fyndiq/qlty/simple/ --keyring-provider subprocess confluent-kafka-helpers
+```
+
+For a specific version, use `confluent-kafka-helpers==<version>` in either install command.
+
 ## Development
 
 Install [uv](https://docs.astral.sh/uv/) 0.13.1 and [just](https://just.systems/)
@@ -20,7 +38,7 @@ lockfile after dependency changes.
 Runtime requirements and package metadata are defined in `pyproject.toml`.
 `uv.lock` fixes development versions. Commitizen 4.13.9 uses the uv version
 provider and annotated `v<version>` tags. Publishing runs through the release
-workflow. See [Releases](docs/releases.md) for setup, prereleases, and recovery.
+workflow. See [Releases](docs/releases.md) for service verification, pre-releases, and recovery.
 
 ## Kafka errors and commits
 

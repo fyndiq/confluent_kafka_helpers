@@ -1,92 +1,46 @@
 # Releases
 
-Merges to `master` run the local release workflow. Commitizen calculates the next
-stable version from Conventional Commits. The workflow checks the selected source,
-builds one wheel and one sdist on Python 3.10, and retains those original bytes,
-notes, manifest, and prepared Git bundle before publication. Release automation
-runs on Python 3.12 with uv 0.13.1 and Commitizen 4.13.9.
+Merging to `master` automatically publishes a stable release, with its version calculated from Conventional Commits. Verify changes in a consuming service first so other services do not install a broken stable release.
 
-The publisher pushes the prepared stable version commit and annotated tag together.
-It uploads the originals to qlty first, then uploads the same files to PyPI. Both
-registries must serve the exact original SHA256 hashes before the GitHub Release
-can complete. A stable release then posts the retained notes to Slack. Prereleases
-publish to both registries without moving `master` or posting to Slack.
+## Verify changes before merging
 
-## Setup
+Keep the library change on a feature branch until these steps pass:
 
-Provision the repository's GitHub resources first: the `qlty-publish` environment
-with `RELEASE_APP_ID` and `RELEASE_APP_KEY`, and repository-scoped
-`PYPI_API_TOKEN` and `SLACK_DEPLOYS_BOT_TOKEN` secrets. The GitHub App needs
-repository contents write access and the protected branch bypass used for release
-commits. The PyPI token must permit publishing `confluent-kafka-helpers`.
-After applying the GitHub producer changes, re-plan and apply the dependent IAM
-changes that grant this repository workload identity access to
-`gha-qlty-publish@fyndiq.iam.gserviceaccount.com`.
+1. Install the local checkout into the service's environment with `pip install -e /path/to/confluent_kafka_helpers`. Run the repository's checks and exercise the affected behavior in the service locally.
+2. [Create and install a pre-release](#create-and-install-a-pre-release) in a real consuming service.
+3. Deploy to integration and verify the affected behavior. Use production when needed; AI agents require an explicit human request in the current conversation to deploy there.
+4. Choose an observation period long enough to exercise the relevant workload or failure conditions and fully verify the fix. A successful deployment alone is not sufficient.
+5. Record the pre-release version, consuming service, environment, checks and results, and observation period in the library PR. Merge only after verification passes.
 
-The App token performs Git and Release writes. The workflow token reads and
-retains Actions artifacts and dispatches source-race retries. Complete credentials,
-IAM access, and baseline bootstrap before enabling the release workflow and
-required release-preview checks.
+If verification fails, fix the issue and repeat with a new pre-release. If library code or dependencies change after verification, publish a new pre-release, repeat the affected checks, and update the PR evidence before merging.
 
-Before enabling release checks, a maintainer must create and push `v1.6.0` at
-`c28b13b173a0f01c668cd0f27383df34c64c6cd8`. Verify the target commit before pushing.
-The narrowly scoped bootstrap accepts only this repository, version, tag, and
-commit, together with the existing public wheel
-`confluent_kafka_helpers-1.6.0-py3-none-any.whl` and SHA256
-`c9dce8d6f4647f702b7b1e0c6acd85f7e0c912ed901daca5ba3de82729e81a06`.
-That legacy release has no sdist and does not require a qlty backfill. Every new
-release requires exactly one wheel and one sdist in both registries.
+## Create and install a pre-release
 
-## Installation
+1. Push the locally verified commit to the feature branch.
+2. In GitHub Actions, select **Release**, then **Run workflow** from `master`. Supply all three inputs below. Leave `resume_tag` and `announce_tag` empty and `release_retry` at `0`.
+3. Wait for successful completion and read the exact version from the release. The workflow allocates the next unused sequence across Git tags and both registries and preserves it across reruns. Do not guess the sequence or create version tags manually.
+4. Replace the service's editable installation with `pip install 'confluent-kafka-helpers==<published-version>'`. Pin the same version in its dependency configuration and update its lockfile with the service's normal tooling, then continue service verification above.
 
-Create or activate a virtual environment before installing. From public PyPI:
+| Input | Value |
+| --- | --- |
+| `source_ref` | Full SHA of the verified feature-branch commit. Branches and tags are also accepted, but a SHA avoids selecting later changes. |
+| `target_version` | Intended stable `major.minor.patch`, for example `1.7.0`, without a `v` prefix or pre-release suffix. |
+| `phase` | `alpha`, `beta`, or `rc`. Use `rc` for a candidate intended for stable release after verification. |
 
-```sh
-uv venv
-uv pip install --index https://pypi.org/simple confluent-kafka-helpers
-```
+Leaving all three inputs empty requests a stable release. For a manual stable release, finish service verification first, then run the workflow on `master` with all inputs empty.
 
-For qlty, configure Google Application Default Credentials with access to its
-Artifact Registry repository, then install the Google keyring helper and package:
+See the README's [installation instructions](../README.md#installation) for registry access.
 
-```sh
-uv tool install --with keyrings.google-artifactregistry-auth==1.1.2 keyring==25.7.0
-uv pip install --index https://oauth2accesstoken@europe-north1-python.pkg.dev/fyndiq/qlty/simple/ --keyring-provider subprocess confluent-kafka-helpers
-```
+## Recovery
 
-Both registries serve the same distribution bytes for each new release. Pin a
-version with `confluent-kafka-helpers==<version>` when reproducibility is required.
-To install a prerelease, specify its exact version in that requirement.
+Releases retain the original build artifacts and verify identical files in qlty and PyPI before completing publication.
 
-## Manual releases and recovery
+Run recovery workflows on `master`. Leave `release_retry` at `0`; automation handles bounded source-race retries.
 
-Run the Release workflow on `master`. Leave all inputs empty for a stable release.
-For a prerelease, supply all three inputs: `source_ref` (branch, tag, or SHA),
-`target_version` (stable `major.minor.patch`), and `phase` (`alpha`, `beta`, or `rc`).
-The workflow fixes the source SHA and allocates the next unused sequence across
-Git tags and both registries. It preserves that allocation across reruns.
+| Failure | Action |
+| --- | --- |
+| Preparation or artifact upload | Rerun all jobs to reuse the retained candidate. Restore originals first if preparation evidence failed or is missing. |
+| Interrupted publication | Dispatch with `resume_tag` alone to verify existing registry files and finish missing uploads using the retained originals. |
+| Slack announcement after a completed stable release | Dispatch with `announce_tag` alone. The workflow checks the tag, notes, registry publications, and Slack history, including posts whose response was lost. |
 
-After preparation or artifact-upload failures, rerun all jobs so inspection can
-select the original retained candidate. Failed or missing preparation evidence
-requires restoring originals before another preparation attempt.
-
-For interrupted publication, dispatch with `resume_tag` alone. The workflow uses
-the retained originals and version, verifies existing files in each registry, and
-continues missing uploads. A partial upload, hash disagreement, missing original,
-or lost publication evidence blocks newer releases. Do not rebuild distributions,
-replace retained assets, delete published files, move tags, or choose another
-version to bypass a failed release. Restore missing originals or correct access,
-then resume the same tag. Actions transport artifacts expire after 90 days;
-the draft GitHub Release retains the canonical originals for recovery.
-
-For a failed Slack announcement after a completed stable release, dispatch with
-`announce_tag` alone. The workflow verifies the tag, retained notes, both registry
-publications, and Slack history before posting. A retry can reconcile a successful
-post whose response was lost. Leave `release_retry` at `0`; source-race retries are
-bounded and managed by automation.
-
-Source checks and builds have no publishing secrets. The publisher executes the
-orchestrator from the trusted workflow snapshot and reads selected-source
-metadata as data; it never executes the selected source or its build backend.
-PyPI reads use only HTTPS public PyPI hosts, without credentials, and hash the
-actual downloaded bytes. Only the PyPI upload child receives the PyPI token.
+Partial uploads, hash disagreements, missing originals, or lost publication evidence block newer releases. Restore originals or correct access, then resume the same tag. Never rebuild distributions, replace retained assets, delete published files, move tags, or choose another version to bypass a failure. Actions artifacts expire after 90 days; the draft GitHub Release retains the canonical originals.
