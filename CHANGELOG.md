@@ -1,3 +1,9 @@
+## v1.7.6 (2026-12-08)
+
+### Fix
+
+- time out schema registry requests instead of hanging (Refs SEB-91) ([#140](https://github.com/fyndiq/confluent_kafka_helpers/pull/140))
+
 ## v1.7.5 (2026-12-08)
 
 ### Fix
