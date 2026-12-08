@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [master]
+  # The merge queue runs the checks again on each queued PR, on top of the
+  # latest master. The ruleset requires "CI result" there too, so the queue
+  # waits for it.
+  merge_group:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -18,7 +22,7 @@ jobs:
     with:
       source_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       commit_base: ${{ github.event.pull_request.base.sha || '' }}
-      scan_base: ${{ github.event.pull_request.base.sha || github.event.before }}
+      scan_base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
   result:
     name: CI result
