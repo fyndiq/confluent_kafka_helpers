@@ -14,6 +14,10 @@ dependencies = [
     "confluent-kafka[avro]==2.*",
     "opentelemetry-api>=1.45.2,<2",
     "opentelemetry-semantic-conventions>=0.66b2,<1",
+    # Imported directly by schema_registry.py. Both already come in through
+    # confluent-kafka[avro]; declared so they don't depend on its extra.
+    "requests>=2.25,<3",
+    "urllib3>=1.26,<3",
 ]
 
 [project.urls]
