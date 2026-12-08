@@ -1,3 +1,9 @@
+## v1.7.5 (2026-12-08)
+
+### Fix
+
+- **deps**: declare requests and urllib3, which schema_registry imports directly (Refs SEB-91) ([#141](https://github.com/fyndiq/confluent_kafka_helpers/pull/141))
+
 ## v1.7.4 (2026-12-08)
 
 ### Fix
