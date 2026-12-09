@@ -18,7 +18,11 @@ from confluent_kafka_helpers.consumer import (
     is_kafka_transient_error,
 )
 from confluent_kafka_helpers.context import get_propagated_headers, propagated_headers
-from confluent_kafka_helpers.exceptions import EndOfPartition, KafkaTransportError
+from confluent_kafka_helpers.exceptions import (
+    EndOfPartition,
+    IncompleteBatchError,
+    KafkaTransportError,
+)
 
 from tests.kafka import KafkaError, KafkaMessage
 
@@ -511,22 +515,56 @@ class TestAvroConsumerBatches:
 
     def test_commits_explicit_offsets_per_partition(self, batch_consumer, confluent_message):
         records = [confluent_message() for _ in range(3)]
-        for record, partition, offset in zip(records, [0, 1, 0], [4, 9, 6]):
+        for record, partition, offset in zip(records, [0, 1, 0], [9, 9, 11]):
             record.partition.return_value = partition
             record.offset.return_value = offset
         consumer = batch_consumer(records)
         batch = next(consumer)
-        consumer.commit_batch(batch)
+        consumer.commit_batch(batch, handled=batch)
         offsets = consumer.consumer.commit.call_args.kwargs
         assert offsets["asynchronous"] is False
         assert [(p.topic, p.partition, p.offset) for p in offsets["offsets"]] == [
-            ("test", 0, 7),
+            ("test", 0, 12),
             ("test", 1, 10),
         ]
         assert consumer.config["enable.auto.commit"] is False
         assert consumer.config["enable.auto.offset.store"] is False
-        consumer.commit_batch([])
+        consumer.commit_batch([], handled=[])
         assert consumer.consumer.commit.call_count == 1
+
+    def test_incomplete_batch_commits_only_handled_prefixes(
+        self, batch_consumer, confluent_message
+    ):
+        records = [confluent_message() for _ in range(5)]
+        for record, partition, offset in zip(records, [0, 1, 0, 2, 0], [9, 20, 10, 30, 11]):
+            record.partition.return_value = partition
+            record.offset.return_value = offset
+        consumer = batch_consumer(records)
+        batch = next(consumer)
+
+        with pytest.raises(IncompleteBatchError):
+            consumer.commit_batch(batch, handled=[batch[0], batch[1], batch[4]])
+
+        consumer.consumer.commit.assert_called_once()
+        kwargs = consumer.consumer.commit.call_args.kwargs
+        assert kwargs["asynchronous"] is False
+        assert [(p.topic, p.partition, p.offset) for p in kwargs["offsets"]] == [
+            ("test", 0, 10),
+            ("test", 1, 21),
+        ]
+
+    def test_incomplete_batch_with_no_handled_prefix(self, batch_consumer, confluent_message):
+        consumer = batch_consumer([confluent_message()])
+        with pytest.raises(IncompleteBatchError):
+            consumer.commit_batch(next(consumer), handled=[])
+        consumer.consumer.commit.assert_not_called()
+
+    def test_rejects_handled_messages_from_another_batch(self, batch_consumer, confluent_message):
+        consumer = batch_consumer([confluent_message(), confluent_message()], batch_size=1)
+        batch, other_batch = next(consumer), next(consumer)
+        with pytest.raises(ValueError, match="handled must contain only messages from batch"):
+            consumer.commit_batch(batch, handled=batch + other_batch)
+        consumer.consumer.commit.assert_not_called()
 
     @pytest.mark.parametrize("partition_error", [True, False])
     def test_commit_propagates_assignment_loss(
@@ -540,7 +578,7 @@ class TestAvroConsumerBatches:
         else:
             consumer.consumer.commit.side_effect = KafkaException(error)
         with pytest.raises(KafkaException):
-            consumer.commit_batch(batch)
+            consumer.commit_batch(batch, handled=batch)
         consumer.consumer.commit.assert_called_once()
 
     def test_waits_for_eof_in_all_partitions(self, batch_consumer, confluent_message):

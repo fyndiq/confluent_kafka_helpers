@@ -25,7 +25,11 @@ from confluent_kafka_helpers.context import (
     propagated_headers,
     set_propagated_headers,
 )
-from confluent_kafka_helpers.exceptions import EndOfPartition, KafkaTransportError
+from confluent_kafka_helpers.exceptions import (
+    EndOfPartition,
+    IncompleteBatchError,
+    KafkaTransportError,
+)
 from confluent_kafka_helpers.message import Message, decode_kafka_headers
 from confluent_kafka_helpers.metrics import base_metric, statsd
 from confluent_kafka_helpers.metrics.callbacks import on_commit_cb_metrics
@@ -423,15 +427,29 @@ class AvroBatchConsumer(_AvroConsumer):
 
             yield span
 
-    def commit_batch(self, messages: Iterable[Message]) -> None:
-        """Commit only successful prefixes per partition; failures require stop/replay."""
+    def commit_batch(self, batch: Iterable[Message], *, handled: Iterable[Message]) -> None:
+        """Commit handled prefixes of the full batch in the order it was yielded.
+
+        Pass the original message objects in handled. Stop consuming if this raises.
+        """
+        handled_messages = {id(message): message for message in handled}
         offsets: dict[tuple[str, int], int] = {}
-        for message in messages:
+        blocked: set[tuple[str, int]] = set()
+        for message in batch:
             meta = message._meta
             partition = (meta.topic, meta.partition)
-            offsets[partition] = max(offsets.get(partition, 0), meta.offset + 1)
-        if not offsets:
-            return
+            if handled_messages.pop(id(message), None) is None:
+                blocked.add(partition)
+            elif partition not in blocked:
+                offsets[partition] = meta.offset + 1
+        if handled_messages:
+            raise ValueError("handled must contain only messages from batch")
+        if offsets:
+            self._commit_batch_offsets(offsets)
+        if blocked:
+            raise IncompleteBatchError("Batch has unhandled messages; stop consumption for replay")
+
+    def _commit_batch_offsets(self, offsets: dict[tuple[str, int], int]) -> None:
         partitions = [TopicPartition(*partition, offset) for partition, offset in offsets.items()]
         with tracer.start_span(name="kafka.commit", kind=SpanKind.CONSUMER):
             try:
