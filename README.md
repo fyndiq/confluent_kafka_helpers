@@ -134,15 +134,18 @@ for configuration changes, existing-handler usage and replay rules.
   enable either. It rejects `get_message`, `poll_timeout`, `non_blocking` and the previous
   experimental `batch_max_size` / `batch_max_wait` keys. Use constructor arguments instead.
 - `commit_batch(messages)` synchronously commits the highest supplied offset plus one per
-  topic-partition. Supply only successful prefixes per partition: committing a later record
-  acknowledges earlier records too. Partition errors and assignment loss propagate without retry.
-  Stop on fetch, processing, delivery or commit failure and let Kafka replay uncommitted input.
+  topic-partition. Commit only the consecutive records that you processed successfully.
+  Committing a later record also acknowledges earlier records.
+- If a rebalance or assignment loss blocks a commit, `commit_batch()` logs a warning and
+  records an error metric without retrying. A normal return does not confirm that Kafka
+  committed every offset. Other commit errors still raise. Stop on any fetch, processing,
+  delivery, or commit error that raises.
 - Use `AvroConsumer` for single-message iteration; its API remains unchanged.
 - Preserve record order within each partition when handling batches. Kafka has no global order
   across partitions, and parallel handlers can reorder effects even within a partition.
-- **Handlers must be idempotent.** Delivery is at-least-once per batch: if the process crashes,
-  the handler raises, the commit fails or a rebalance happens before the commit, the whole batch
-  is delivered again, including messages whose db writes were already committed.
+- Handlers must be safe to run again. A later successful commit on a retained partition covers
+  skipped offsets. If the partition moves first, the new owner resumes from the last committed
+  offset. This can replay records whose database writes already succeeded.
 
 ### Propagated headers
 

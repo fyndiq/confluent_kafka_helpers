@@ -107,6 +107,13 @@ def is_kafka_transient_error(exc: KafkaException):
     return is_retryable_commit_error(error)
 
 
+def _is_batch_commit_rebalance_error(error: KafkaError) -> bool:
+    return is_lost_assignment(error) or (
+        not error.fatal()
+        and error.code() in {KafkaError.ILLEGAL_GENERATION, KafkaError.REBALANCE_IN_PROGRESS}
+    )
+
+
 class _AvroDecoder(Protocol):
     def __call__(self, data: bytes, /, *, is_key: bool) -> object:
         """Decode wire bytes with the key or value reader schema."""
@@ -424,7 +431,7 @@ class AvroBatchConsumer(_AvroConsumer):
             yield span
 
     def commit_batch(self, messages: Iterable[Message]) -> None:
-        """Commit only successful prefixes per partition; failures require stop/replay."""
+        """Commit successful prefixes per partition. Rebalances can leave offsets uncommitted."""
         offsets: dict[tuple[str, int], int] = {}
         for message in messages:
             meta = message._meta
@@ -437,13 +444,27 @@ class AvroBatchConsumer(_AvroConsumer):
             try:
                 result = self.consumer.commit(offsets=partitions, asynchronous=False)
             except KafkaException as exc:
-                if exc.args and isinstance(exc.args[0], KafkaError):
-                    on_commit_cb_metrics(exc.args[0], None)
-                raise
+                if not exc.args or not isinstance(exc.args[0], KafkaError):
+                    raise
+                error = exc.args[0]
+                on_commit_cb_metrics(error, None)
+                if not _is_batch_commit_rebalance_error(error):
+                    raise
+                logger.warning("Batch offsets not committed during rebalance", error=str(error))
+                return
             for committed_partition in result:
-                if committed_partition.error is not None:
-                    on_commit_cb_metrics(committed_partition.error, result)
-                    raise KafkaException(committed_partition.error)
+                error = committed_partition.error
+                if error is None:
+                    continue
+                on_commit_cb_metrics(error, result)
+                if not _is_batch_commit_rebalance_error(error):
+                    raise KafkaException(error)
+                logger.warning(
+                    "Batch offsets not committed during rebalance",
+                    error=str(error),
+                    topic=committed_partition.topic,
+                    partition=committed_partition.partition,
+                )
 
 
 class AvroLazyConsumer(ConfluentAvroConsumer):
