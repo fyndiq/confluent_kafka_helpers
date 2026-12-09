@@ -113,7 +113,7 @@ with AvroBatchConsumer(config, batch_size=100, timeout=0.1) as consumer:
                 {"value": build_event(message), "source": message}
                 for message in batch
             )
-        consumer.commit_batch(batch)
+        consumer.commit_batch(batch, handled=batch)
 ```
 
 Usually you pass the handler to eventsourcing_helpers (`consume_batch(handle_batch)`), which
@@ -133,10 +133,12 @@ for configuration changes, existing-handler usage and replay rules.
 - The batch consumer disables automatic commits and offset storage, rejecting settings that
   enable either. It rejects `get_message`, `poll_timeout`, `non_blocking` and the previous
   experimental `batch_max_size` / `batch_max_wait` keys. Use constructor arguments instead.
-- `commit_batch(messages)` synchronously commits the highest supplied offset plus one per
-  topic-partition. Supply only successful prefixes per partition: committing a later record
-  acknowledges earlier records too. Partition errors and assignment loss propagate without retry.
-  Stop on fetch, processing, delivery or commit failure and let Kafka replay uncommitted input.
+- Pass the full batch in the order the consumer yielded it to `commit_batch(batch, handled=...)`.
+  In `handled`, pass the original message objects whose processing and output delivery succeeded.
+  For each partition, the commit stops at the first unhandled record, even if later records succeeded.
+  After committing the safe offsets, the method raises `IncompleteBatchError` if any record was
+  unhandled. Close the consumer and let Kafka replay uncommitted input. Kafka commit errors still
+  propagate without retry.
 - Use `AvroConsumer` for single-message iteration; its API remains unchanged.
 - Preserve record order within each partition when handling batches. Kafka has no global order
   across partitions, and parallel handlers can reorder effects even within a partition.
