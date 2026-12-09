@@ -7,11 +7,23 @@ from confluent_kafka_helpers.callbacks import default_on_commit_cb
 from confluent_kafka_helpers.metrics import base_metric, statsd
 
 
-@pytest.mark.parametrize("code", [KafkaError.UNKNOWN_MEMBER_ID, KafkaError._ASSIGNMENT_LOST])
-def test_lost_assignment_does_not_retry_and_reports_failure(avro_consumer, code):
+@pytest.mark.parametrize("partition_error", [True, False])
+@pytest.mark.parametrize(
+    "code",
+    [
+        KafkaError.UNKNOWN_MEMBER_ID,
+        KafkaError._ASSIGNMENT_LOST,
+        KafkaError.ILLEGAL_GENERATION,
+        KafkaError.REBALANCE_IN_PROGRESS,
+    ],
+)
+def test_rebalance_does_not_retry_and_reports_failure(avro_consumer, code, partition_error):
     consumer = avro_consumer()
     error = KafkaError(code)
-    consumer.consumer.commit.side_effect = KafkaException(error)
+    if partition_error:
+        consumer.consumer.commit.return_value = [Mock(error=error, topic="test", partition=0)]
+    else:
+        consumer.consumer.commit.side_effect = KafkaException(error)
     with patch.object(statsd, "increment") as increment, patch(
         "confluent_kafka_helpers.consumer.logger"
     ) as logger, patch("confluent_kafka_helpers.utils.time.sleep") as sleep:
@@ -22,16 +34,27 @@ def test_lost_assignment_does_not_retry_and_reports_failure(avro_consumer, code)
         f"{base_metric}.consumer.commit.count.error", tags=[f"code:{code}"]
     )
     logger.warning.assert_called_once_with(
-        "Kafka assignment lost; offsets were not committed", error=str(error)
+        "Kafka offsets not committed during rebalance",
+        error=str(error),
+        **({"topic": "test", "partition": 0} if partition_error else {}),
     )
 
 
-@pytest.mark.parametrize("code", [KafkaError.UNKNOWN_MEMBER_ID, KafkaError.NOT_COORDINATOR])
-def test_fatal_commit_error_is_never_suppressed_or_retried(avro_consumer, code):
+@pytest.mark.parametrize("partition_error", [True, False])
+@pytest.mark.parametrize(
+    "code",
+    [KafkaError.UNKNOWN_MEMBER_ID, KafkaError.REBALANCE_IN_PROGRESS, KafkaError.NOT_COORDINATOR],
+)
+def test_fatal_commit_error_is_never_suppressed_or_retried(avro_consumer, code, partition_error):
     consumer = avro_consumer()
-    consumer.consumer.commit.side_effect = KafkaException(KafkaError(code, fatal=True))
-    with pytest.raises(KafkaException):
+    error = KafkaError(code, fatal=True)
+    if partition_error:
+        consumer.consumer.commit.return_value = [Mock(error=error)]
+    else:
+        consumer.consumer.commit.side_effect = KafkaException(error)
+    with pytest.raises(KafkaException) as raised:
         consumer.commit(asynchronous=False)
+    assert raised.value.args == (error,)
     consumer.consumer.commit.assert_called_once_with(asynchronous=False)
 
 
@@ -57,6 +80,8 @@ def test_retry_backoff_and_arguments_are_preserved(avro_consumer):
     [
         (KafkaError.UNKNOWN_MEMBER_ID, "warning"),
         (KafkaError._ASSIGNMENT_LOST, "warning"),
+        (KafkaError.ILLEGAL_GENERATION, "warning"),
+        (KafkaError.REBALANCE_IN_PROGRESS, "warning"),
         (KafkaError.NOT_COORDINATOR, "warning"),
         (KafkaError.TOPIC_AUTHORIZATION_FAILED, "error"),
     ],

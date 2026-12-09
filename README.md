@@ -47,15 +47,16 @@ workflow. See [Releases](docs/releases.md) for service verification, pre-release
   librdkafka log severity is unchanged.
 - Fatal and other global errors still raise `KafkaError`; delivery failures still
   raise `KafkaDeliveryError`.
-- Synchronous commits retry transient coordinator errors, request timeouts and
-  broker unavailability up to three attempts, with 0.1 and 0.2 second delays.
-  Other failures raise, except for lost membership or assignment.
-- Lost membership or assignment emits a warning and commit error metric without
-  retrying stale offsets. Handlers must tolerate redelivery. `commit()` returns
-  `None`, which does not confirm success.
+- Synchronous `commit()` retries transient coordinator errors, request timeouts,
+  and broker unavailability up to three attempts. The delays are 0.1 and 0.2 seconds.
+  `commit_batch()` does not retry.
+- Both methods log a warning and record a commit error metric for nonfatal
+  rebalance and assignment-loss errors. They do not retry these errors. Other
+  failures raise if they persist after any retries. `commit()` returns `None`,
+  which does not confirm success. Handlers must tolerate redelivery.
 - Asynchronous failures emit metrics and log warnings for transient errors or
-  assignment loss, and errors otherwise. Custom `on_commit` callbacks own
-  reporting. Asynchronous commit failures are not retried.
+  rebalance and assignment-loss errors. Other failures log errors. Custom
+  `on_commit` callbacks own reporting. Asynchronous commit failures are not retried.
 
 ## Graceful shutdown
 

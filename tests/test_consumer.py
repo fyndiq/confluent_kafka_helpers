@@ -297,7 +297,7 @@ class TestIsKafkaTransientError:
 class TestAvroConsumerCommit:
     def test_successful_commit_does_not_retry(self, avro_consumer):
         consumer = avro_consumer()
-        consumer.consumer.commit = Mock()
+        consumer.consumer.commit = Mock(return_value=None)
 
         consumer.commit()
 

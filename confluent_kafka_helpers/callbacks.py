@@ -10,7 +10,7 @@ from confluent_kafka_helpers.metrics.callbacks import (
     on_delivery_cb_metrics,
     stats_cb_metrics,
 )
-from confluent_kafka_helpers.utils import is_lost_assignment, is_retryable_commit_error
+from confluent_kafka_helpers.utils import is_commit_rebalance_error, is_retryable_commit_error
 
 logger = structlog.get_logger(__name__)
 INFORMATIONAL_ERRORS = {
@@ -56,8 +56,8 @@ def default_on_commit_cb(error, partitions, custom_cb=None, send_metrics=on_comm
     if custom_cb:
         custom_cb(error, partitions)
     elif error is not None:
-        if is_lost_assignment(error):
-            logger.warning("Kafka assignment lost; offsets were not committed", error=str(error))
+        if is_commit_rebalance_error(error):
+            logger.warning("Kafka offsets not committed during rebalance", error=str(error))
         elif is_retryable_commit_error(error):
             logger.warning("Kafka commit failed; offsets were not committed", error=str(error))
         else:
