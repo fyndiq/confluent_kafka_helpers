@@ -1,10 +1,10 @@
 # Releases
 
-Merging to `master` automatically publishes a stable release, with its version calculated from Conventional Commits. Verify changes in a consuming service first so other services do not install a broken stable release.
+Merging release-producing changes to `master` automatically publishes a stable release, with its version calculated from Conventional Commits. Verify those changes in a consuming service first so other services do not install a broken stable release.
 
 ## Verify changes before merging
 
-Keep the library change on a feature branch until these steps pass:
+Service verification is required for release-producing changes (`fix`, `feat`, or breaking commits), including runtime dependency changes. Docs, CI, or test-only changes that do not produce a release only require the repository's checks. Keep release-producing changes on a feature branch until these steps pass:
 
 1. Install the local checkout into the service's environment with `pip install -e /path/to/confluent_kafka_helpers`. Run the repository's checks and exercise the affected behavior in the service locally.
 2. [Create and install a pre-release](#create-and-install-a-pre-release) in a real consuming service.
@@ -13,6 +13,8 @@ Keep the library change on a feature branch until these steps pass:
 5. Record the pre-release version, consuming service, environment, checks and results, and observation period in the library PR. Merge only after verification passes.
 
 If verification fails, fix the issue and repeat with a new pre-release. If library code or dependencies change after verification, publish a new pre-release, repeat the affected checks, and update the PR evidence before merging.
+
+After the stable release is published, update the consuming services used for verification from the pre-release pin to the stable version, including their lockfiles.
 
 ## Create and install a pre-release
 
@@ -24,7 +26,7 @@ If verification fails, fix the issue and repeat with a new pre-release. If libra
 | Input | Value |
 | --- | --- |
 | `source_ref` | Full SHA of the verified feature-branch commit. Branches and tags are also accepted, but a SHA avoids selecting later changes. |
-| `target_version` | Intended stable `major.minor.patch`, for example `1.7.0`, without a `v` prefix or pre-release suffix. |
+| `target_version` | Run `uv run cz bump --get-next` on the source branch with current release tags and use the reported stable `major.minor.patch`, without a `v` prefix or pre-release suffix. This is the preview used by the release checks. |
 | `phase` | `alpha`, `beta`, or `rc`. Use `rc` for a candidate intended for stable release after verification. |
 
 Leaving all three inputs empty requests a stable release. For a manual stable release, finish service verification first, then run the workflow on `master` with all inputs empty.
