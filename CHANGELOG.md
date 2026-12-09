@@ -1,3 +1,9 @@
+## v1.8.0 (2026-12-09)
+
+### Feat
+
+- Add support for batch processing of kafka messages ([#110](https://github.com/fyndiq/confluent_kafka_helpers/pull/110))
+
 ## v1.7.6 (2026-12-08)
 
 ### Fix
