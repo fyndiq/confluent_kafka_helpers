@@ -37,6 +37,13 @@ def is_lost_assignment(error: KafkaError) -> bool:
     }
 
 
+def is_commit_rebalance_error(error: KafkaError) -> bool:
+    return is_lost_assignment(error) or (
+        not error.fatal()
+        and error.code() in {KafkaError.ILLEGAL_GENERATION, KafkaError.REBALANCE_IN_PROGRESS}
+    )
+
+
 def retry_exception(exceptions, retries=3, condition: Callable = lambda exc: True, delay=0):
     def decorator(func):
         @wraps(func)
