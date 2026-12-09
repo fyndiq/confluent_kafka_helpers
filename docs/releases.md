@@ -4,7 +4,7 @@ Merging release-producing changes to `master` automatically publishes a stable r
 
 ## Verify changes before merging
 
-Service verification is required for release-producing changes (`fix`, `feat`, or breaking commits), including runtime dependency changes. Docs, CI, or test-only changes that do not produce a release only require the repository's checks. Keep release-producing changes on a feature branch until these steps pass:
+Service verification is required when `uv run cz bump --get-next` on the source branch with current release tags reports a next version. Changes for which the preview reports no release only require the repository's checks. A failed preview must be investigated, not treated as an exemption. Keep release-producing changes on a feature branch until these steps pass:
 
 1. Install the local checkout into the service's environment with `pip install -e /path/to/confluent_kafka_helpers`. Run the repository's checks and exercise the affected behavior in the service locally.
 2. [Create and install a pre-release](#create-and-install-a-pre-release) in a real consuming service.
