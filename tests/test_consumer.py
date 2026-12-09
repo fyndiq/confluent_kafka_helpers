@@ -529,19 +529,54 @@ class TestAvroConsumerBatches:
         assert consumer.consumer.commit.call_count == 1
 
     @pytest.mark.parametrize("partition_error", [True, False])
-    def test_commit_propagates_assignment_loss(
-        self, batch_consumer, confluent_message, partition_error
+    @pytest.mark.parametrize(
+        "code",
+        [
+            ConfluentKafkaError.ILLEGAL_GENERATION,
+            ConfluentKafkaError.REBALANCE_IN_PROGRESS,
+            ConfluentKafkaError.UNKNOWN_MEMBER_ID,
+            ConfluentKafkaError._ASSIGNMENT_LOST,
+        ],
+    )
+    def test_commit_skips_rebalance_errors(
+        self, batch_consumer, confluent_message, partition_error, code, mocker
     ):
+        metrics = mocker.patch("confluent_kafka_helpers.consumer.on_commit_cb_metrics")
         consumer = batch_consumer([confluent_message()])
-        batch = next(consumer)
-        error = ConfluentKafkaError(ConfluentKafkaError._ASSIGNMENT_LOST)
+        error = ConfluentKafkaError(code)
+        result = [Mock(error=error, topic="test", partition=0)] if partition_error else None
         if partition_error:
-            consumer.consumer.commit.return_value = [Mock(error=error)]
+            consumer.consumer.commit.return_value = result
         else:
             consumer.consumer.commit.side_effect = KafkaException(error)
-        with pytest.raises(KafkaException):
-            consumer.commit_batch(batch)
+
+        consumer.commit_batch(next(consumer))
+
         consumer.consumer.commit.assert_called_once()
+        metrics.assert_called_once_with(error, result)
+
+    def test_commit_raises_fatal_rebalance_error(self, batch_consumer, confluent_message):
+        consumer = batch_consumer([confluent_message()])
+        error = ConfluentKafkaError(ConfluentKafkaError.ILLEGAL_GENERATION, fatal=True)
+        consumer.consumer.commit.side_effect = KafkaException(error)
+
+        with pytest.raises(KafkaException) as exc:
+            consumer.commit_batch(next(consumer))
+        assert exc.value.args == (error,)
+
+    def test_commit_checks_remaining_partition_errors(self, batch_consumer, confluent_message):
+        records = [confluent_message(), confluent_message()]
+        records[1].partition.return_value = 1
+        consumer = batch_consumer(records)
+        error = ConfluentKafkaError(ConfluentKafkaError.TOPIC_AUTHORIZATION_FAILED)
+        consumer.consumer.commit.return_value = [
+            Mock(error=ConfluentKafkaError(ConfluentKafkaError.REBALANCE_IN_PROGRESS)),
+            Mock(error=error),
+        ]
+
+        with pytest.raises(KafkaException) as exc:
+            consumer.commit_batch(next(consumer))
+        assert exc.value.args == (error,)
 
     def test_waits_for_eof_in_all_partitions(self, batch_consumer, confluent_message):
         def eof(partition):
