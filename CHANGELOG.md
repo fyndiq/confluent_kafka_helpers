@@ -1,3 +1,10 @@
+## v1.8.1 (2026-12-11)
+
+### Fix
+
+- **consumer**: align single and batch commit error handling ([#143](https://github.com/fyndiq/confluent_kafka_helpers/pull/143))
+- **consumer**: tolerate batch commit errors during rebalances ([#143](https://github.com/fyndiq/confluent_kafka_helpers/pull/143))
+
 ## v1.8.0 (2026-12-09)
 
 ### Feat
