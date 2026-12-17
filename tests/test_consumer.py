@@ -9,6 +9,7 @@ from confluent_kafka.avro.serializer import SerializerError
 from confluent_kafka.avro.serializer.message_serializer import MessageSerializer
 from opentelemetry.context import Context
 from opentelemetry.trace import SpanKind
+from structlog.testing import capture_logs
 
 import confluent_kafka_helpers
 from confluent_kafka_helpers.consumer import (
@@ -24,6 +25,19 @@ from tests.kafka import KafkaError, KafkaMessage
 
 
 class TestAvroConsumer:
+    def test_init_does_not_log_credentials(self, avro_consumer):
+        credentials = {"sasl.username": "avnadmin", "sasl.password": "s3cr3t-pw"}
+
+        with capture_logs() as logs:
+            consumer = avro_consumer(config_override=credentials)
+
+        log = next(entry for entry in logs if entry["event"] == "Initializing consumer")
+        assert "s3cr3t" not in repr(log)
+        assert log["config"]["sasl.password"] == "***"
+        assert log["config"]["sasl.username"] == "avnadmin"
+        client_config = consumer._mock_consumer.call_args.args[0]
+        assert client_config["sasl.password"] == "s3cr3t-pw"
+
     def test_init(self, avro_consumer):
         consumer = avro_consumer()
         assert consumer.topics == ["a"]

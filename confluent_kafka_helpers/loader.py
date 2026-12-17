@@ -14,6 +14,7 @@ from confluent_kafka_helpers.exceptions import EndOfPartition, KafkaTransportErr
 from confluent_kafka_helpers.message import Message
 from confluent_kafka_helpers.metrics import base_metric, statsd
 from confluent_kafka_helpers.schema_registry import AvroSchemaRegistry
+from confluent_kafka_helpers.utils import redact_config
 
 logger = structlog.get_logger(__name__)
 
@@ -155,7 +156,7 @@ class AvroMessageLoader:
         )
 
         consumer_config = {**self.DEFAULT_CONFIG, **config["consumer"]}
-        logger.info("Initializing loader", config=consumer_config)
+        logger.info("Initializing loader", config=redact_config(consumer_config))
         self.consumer = AvroLazyConsumer(consumer_config)
 
         atexit.register(self._close)
