@@ -38,6 +38,7 @@ from confluent_kafka_helpers.tracing.span_attributes import (
 from confluent_kafka_helpers.utils import (
     is_commit_rebalance_error,
     is_retryable_commit_error,
+    redact_config,
     retry_exception,
     validate_timeout,
 )
@@ -156,7 +157,7 @@ class _AvroConsumer:
             self.config.pop("headers.propagate", [])
         )
 
-        logger.info("Initializing consumer", config=self.config)
+        logger.info("Initializing consumer", config=redact_config(self.config))
         self.consumer = ConfluentAvroConsumer(self.config, logger=logger, **kwargs)
         self._subscribe()
 
