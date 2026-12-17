@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from confluent_kafka import KafkaError as ConfluentKafkaError
 from confluent_kafka import KafkaException
+from structlog.testing import capture_logs
 
 from confluent_kafka_helpers import loader
 from confluent_kafka_helpers.exceptions import EndOfPartition, KafkaTransportError
@@ -35,6 +36,31 @@ def test_avro_message_loader_init(
     assert avro_message_loader.num_partitions == 10
     assert avro_message_loader._mock_consumer.call_count == 1
     assert avro_schema_registry.call_count == 1
+
+
+def test_avro_message_loader_init_does_not_log_credentials(
+    confluent_avro_consumer, avro_schema_registry
+):
+    loader_config = {
+        **config.Config.KAFKA_REPOSITORY_LOADER_CONFIG,
+        "consumer": {
+            **config.Config.KAFKA_REPOSITORY_LOADER_CONFIG["consumer"],
+            "sasl.username": "avnadmin",
+            "sasl.password": "s3cr3t-pw",
+        },
+    }
+    confluent_consumer = confluent_avro_consumer()
+
+    with patch("confluent_kafka_helpers.loader.AvroLazyConsumer", confluent_consumer):
+        with patch("confluent_kafka_helpers.loader.atexit.register"):
+            with capture_logs() as logs:
+                loader.AvroMessageLoader(loader_config)
+
+    log = next(entry for entry in logs if entry["event"] == "Initializing loader")
+    assert "s3cr3t" not in repr(log)
+    assert log["config"]["sasl.password"] == "***"
+    assert log["config"]["sasl.username"] == "avnadmin"
+    assert confluent_consumer.call_args.args[0]["sasl.password"] == "s3cr3t-pw"
 
 
 @pytest.mark.parametrize(

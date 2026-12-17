@@ -4,6 +4,7 @@ from unittest.mock import ANY, MagicMock, Mock, call, patch
 
 import pytest
 from opentelemetry.trace import SpanKind, get_current_span
+from structlog.testing import capture_logs
 
 from confluent_kafka_helpers import producer
 from confluent_kafka_helpers.context import propagated_headers
@@ -49,6 +50,31 @@ def test_avro_producer_init(avro_producer, avro_schema_registry):
     assert avro_producer.default_topic == "c"
     assert avro_producer.value_serializer == config.to_message_from_dto
     avro_schema_registry.assert_called_once_with(producer_config["schema.registry.url"])
+
+
+@patch("confluent_kafka_helpers.producer.AvroProducer._close", MagicMock())
+def test_avro_producer_init_does_not_log_credentials(avro_schema_registry, schema_registry_client):
+    producer_config = {
+        **config.Config.KAFKA_PRODUCER_CONFIG,
+        "client.id": "<client-id>",
+        "sasl.username": "avnadmin",
+        "sasl.password": "s3cr3t-pw",
+    }
+    init = MagicMock(return_value=None)
+
+    with patch("confluent_kafka_helpers.producer.ConfluentAvroProducer.__init__", init):
+        with capture_logs() as logs:
+            producer.AvroProducer(
+                producer_config,
+                schema_registry=avro_schema_registry,
+                schema_registry_client=schema_registry_client,
+            )
+
+    log = next(entry for entry in logs if entry["event"] == "Initializing producer")
+    assert "s3cr3t" not in repr(log)
+    assert log["config"]["sasl.password"] == "***"
+    assert log["config"]["sasl.username"] == "avnadmin"
+    assert init.call_args.args[0]["sasl.password"] == "s3cr3t-pw"
 
 
 def test_avro_producer_produce_default_topic(confluent_avro_producer, avro_producer):

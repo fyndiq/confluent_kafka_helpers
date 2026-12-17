@@ -25,7 +25,7 @@ from confluent_kafka_helpers.schema_registry import (
 )
 from confluent_kafka_helpers.tracing import attributes as attrs
 from confluent_kafka_helpers.tracing import datadog, tracer
-from confluent_kafka_helpers.utils import validate_timeout
+from confluent_kafka_helpers.utils import redact_config, validate_timeout
 
 logger = structlog.get_logger(__name__)
 
@@ -172,7 +172,7 @@ class AvroProducer(ConfluentAvroProducer):
         registry_client = schema_registry_client(self._get_schema_registry_config(config))
         config = {k: v for k, v in config.items() if not k.startswith("schema.registry")}
 
-        logger.info("Initializing producer", config=config)
+        logger.info("Initializing producer", config=redact_config(config))
         atexit.register(self._close)
 
         super().__init__(config, schema_registry=registry_client, logger=logger, **kwargs)

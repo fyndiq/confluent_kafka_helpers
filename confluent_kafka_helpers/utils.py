@@ -1,12 +1,17 @@
 import math
+import re
 import time
 from functools import wraps
-from typing import Callable
+from typing import Any, Callable
+from urllib.parse import urlsplit, urlunsplit
 
 import structlog
 from confluent_kafka import KafkaError
 
 logger = structlog.get_logger(__name__)
+
+REDACTED = "***"
+SENSITIVE_KEY_PATTERN = re.compile(r"password|secret|token|key", re.IGNORECASE)
 
 
 def validate_timeout(timeout: float, *, name: str = "timeout", allow_zero: bool = True) -> None:
@@ -65,3 +70,65 @@ def retry_exception(exceptions, retries=3, condition: Callable = lambda exc: Tru
         return wrapped
 
     return decorator
+
+
+def _is_sensitive(key: Any, value: Any) -> bool:
+    has_value = value is not None and value != ""
+    return isinstance(key, str) and bool(SENSITIVE_KEY_PATTERN.search(key)) and has_value
+
+
+def _mask_url_password(value: str) -> str:
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if not parts.scheme or "@" not in value:
+        return value
+
+    if "@" in parts.netloc:
+        userinfo, _, host = parts.netloc.rpartition("@")
+    else:
+        # An unencoded '/', '?' or '#' in the password ends urlsplit's netloc early,
+        # so everything between the scheme and the last '@' is the userinfo instead.
+        prefix = f"{parts.scheme}://"
+        scheme_part, _, authority_and_rest = value.partition("://")
+        if f"{scheme_part.lower()}://" != prefix:
+            return value
+        userinfo, _, host_and_rest = authority_and_rest.rpartition("@")
+        parts = urlsplit(f"{prefix}{host_and_rest}")
+        host = parts.netloc
+
+    username, _, password = userinfo.partition(":")
+    if not password:
+        return value
+    return urlunsplit(parts._replace(netloc=f"{username}:{REDACTED}@{host}"))
+
+
+def redact_config(config: Any) -> Any:
+    """
+    Return a copy of a (possibly nested) config that is safe to log.
+
+    Values whose key contains `password`, `secret`, `token` or `key` are
+    replaced with `***`, and passwords in URLs (`scheme://user:pass@host`)
+    are masked as `scheme://user:***@host`. The original config is not
+    modified.
+
+    Example:
+        >>> redact_config({
+        ...     'sasl.password': 'hunter2',
+        ...     'schema.registry.url': 'https://user:hunter2@registry:443',
+        ... })
+        {'sasl.password': '***', 'schema.registry.url': 'https://user:***@registry:443'}
+    """
+    if isinstance(config, dict):
+        return {
+            key: REDACTED if _is_sensitive(key, value) else redact_config(value)
+            for key, value in config.items()
+        }
+    if isinstance(config, list):
+        return [redact_config(item) for item in config]
+    if isinstance(config, tuple):
+        return tuple(redact_config(item) for item in config)
+    if isinstance(config, str):
+        return _mask_url_password(config)
+    return config
