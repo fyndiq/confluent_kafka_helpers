@@ -95,7 +95,10 @@ def _mask_url_password(value: str) -> str:
         if f"{scheme_part.lower()}://" != prefix:
             return value
         userinfo, _, host_and_rest = authority_and_rest.rpartition("@")
-        parts = urlsplit(f"{prefix}{host_and_rest}")
+        try:
+            parts = urlsplit(f"{prefix}{host_and_rest}")
+        except ValueError:
+            return value
         host = parts.netloc
 
     username, _, password = userinfo.partition(":")
