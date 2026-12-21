@@ -186,6 +186,7 @@ def test_redact_config_masks_url_passwords_with_reserved_characters(value, expec
     [
         "https://registry.example.com:443/subjects?page=1",
         "not a url: user:pw@host",
+        "http://a/b:c@[x",
     ],
 )
 def test_redact_config_keeps_strings_without_url_credentials(value):
