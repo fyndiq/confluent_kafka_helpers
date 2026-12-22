@@ -1,3 +1,10 @@
+## v1.8.2 (2026-12-22)
+
+### Fix
+
+- keep malformed URLs unchanged when redacting config ([#146](https://github.com/fyndiq/confluent_kafka_helpers/pull/146))
+- redact credentials in client config logs ([#146](https://github.com/fyndiq/confluent_kafka_helpers/pull/146))
+
 ## v1.8.1 (2026-12-11)
 
 ### Fix
